@@ -1,0 +1,1 @@
+ALTER TABLE "TripSeat" ADD COLUMN "seatPrice" NUMERIC(10, 2);

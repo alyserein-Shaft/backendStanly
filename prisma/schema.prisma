@@ -1,0 +1,344 @@
+generator client {
+   provider = "prisma-client-js"
+}
+
+datasource db {
+   provider  = "postgresql"
+   url       = env("DATABASE_URL")
+   directUrl = env("DIRECT_URL")
+}
+
+model User {
+   id                     String                  @id @default(uuid())
+   email                  String                  @unique
+   password               String
+   name                   String
+   role                   Role                    @default(USER)
+   phone                  String?
+   lastLoginAt            DateTime?
+   createdAt              DateTime                @default(now())
+   updatedAt              DateTime                @updatedAt
+   emailVerifiedAt        DateTime?
+   bookings               Booking[]
+   uploadedDocuments      BookingDocument[]
+   statusTransitions      BookingStatusHistory[]
+   emailVerificationToken EmailVerificationToken?
+   resetTokens            PasswordResetToken[]
+
+   @@index([phone])
+}
+
+model PasswordResetToken {
+   id         String    @id @default(dbgenerated("gen_random_uuid()"))
+   tokenHash  String    @unique
+   expiresAt  DateTime
+   consumedAt DateTime?
+   createdAt  DateTime  @default(now())
+   userId     String
+   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+   @@index([userId])
+}
+
+model EmailVerificationToken {
+   id         String    @id @default(uuid())
+   tokenHash  String    @unique
+   expiresAt  DateTime
+   consumedAt DateTime?
+   createdAt  DateTime  @default(now())
+   userId     String    @unique
+   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+   @@index([userId])
+}
+
+model Trip {
+   id             String        @id @default(dbgenerated("gen_random_uuid()"))
+   airlineName    String
+   flightNumber   String?
+   direction      TripDirection
+   origin         String
+   destination    String
+   departureTime  DateTime
+   arrivalTime    DateTime
+   basePrice      Decimal       @db.Decimal(10, 2)
+   currency       String        @default("USD")
+   totalSeats     Int
+   availableSeats Int
+   infantPrice    Decimal       @default(0) @db.Decimal(10, 2)
+   returnTripId   String?
+   createdAt      DateTime      @default(now())
+   updatedAt      DateTime      @default(now()) @updatedAt
+   bookings       Booking[]
+   returnTrip     Trip?         @relation("TripReturnPair", fields: [returnTripId], references: [id])
+   pairedTrips    Trip[]        @relation("TripReturnPair")
+   seatMap        TripSeat[]
+
+   @@unique([flightNumber, departureTime])
+   @@index([origin, destination, departureTime])
+   @@index([direction, departureTime])
+}
+
+model TripSeat {
+   id              String        @id @default(dbgenerated("gen_random_uuid()"))
+   tripId          String
+   seatNumber      String
+   seatClass       SeatClass
+   position        SeatPosition
+   isAvailable     Boolean       @default(true)
+   extraLegroom    Boolean       @default(false)
+   priceAdjustment Decimal       @default(0) @db.Decimal(10, 2)
+   createdAt       DateTime      @default(now())
+   seatPrice       Decimal?      @db.Decimal(10, 2)
+   assignments     BookingSeat[]
+   trip            Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+   @@unique([tripId, seatNumber])
+   @@index([tripId])
+}
+
+model Booking {
+   id                     String                 @id @default(dbgenerated("gen_random_uuid()"))
+   referenceCode          String                 @unique
+   userId                 String
+   tripId                 String
+   status                 BookingStatus          @default(PENDING_PAYMENT)
+   totalAmount            Decimal                @db.Decimal(10, 2)
+   currency               String                 @default("USD")
+   seatCount              Int
+   infantCount            Int                    @default(0)
+   infantTotalAmount      Decimal                @default(0) @db.Decimal(10, 2)
+   createdAt              DateTime               @default(now())
+   updatedAt              DateTime               @default(now()) @updatedAt
+   channel                BookingChannel         @default(TRAVELER_PORTAL)
+   travelerName           String?
+   travelerEmail          String?
+   travelerPhone          String?
+   offlineReference       String?
+   agencyNotes            String?
+   offlinePaidAmount      Decimal?               @db.Decimal(10, 2)
+   offlineRemainingAmount Decimal?               @db.Decimal(10, 2)
+   offlinePaymentMethod   String?
+   trip                   Trip                   @relation(fields: [tripId], references: [id], onDelete: Cascade)
+   user                   User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+   documents              BookingDocument[]
+   seats                  BookingSeat[]
+   statusHistory          BookingStatusHistory[]
+   invoices               Invoice[]
+   payments               Payment[]
+   passengers             BookingPassenger[]
+
+   @@index([userId])
+   @@index([tripId])
+   @@index([status, createdAt])
+   @@index([userId, createdAt])
+   @@index([channel, createdAt])
+}
+
+model BookingSeat {
+   id             String            @id @default(dbgenerated("gen_random_uuid()"))
+   bookingId      String
+   tripSeatId     String
+   seatNumber     String
+   seatClass      SeatClass
+   position       SeatPosition
+   seatPrice      Decimal?          @db.Decimal(10, 2)
+   effectivePrice Decimal           @db.Decimal(10, 2)
+   createdAt      DateTime          @default(now())
+   booking        Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+   tripSeat       TripSeat          @relation(fields: [tripSeatId], references: [id])
+   passenger      BookingPassenger? @relation("BookingSeatPassenger")
+
+   @@index([bookingId])
+   @@index([tripSeatId])
+}
+
+model BookingPassenger {
+   id             String            @id @default(dbgenerated("gen_random_uuid()"))
+   bookingId      String
+   bookingSeatId  String?
+   type           PassengerType     @default(ADULT)
+   firstName      String
+   lastName       String
+   dateOfBirth    DateTime?
+   nationality    String?
+   passportNumber String?
+   passportExpiry DateTime?
+   createdAt      DateTime          @default(now())
+   updatedAt      DateTime          @default(now()) @updatedAt
+   booking        Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+   bookingSeat    BookingSeat?      @relation("BookingSeatPassenger", fields: [bookingSeatId], references: [id], onDelete: SetNull)
+   documents      BookingDocument[]
+
+   @@unique([bookingSeatId])
+   @@index([bookingId])
+}
+
+model BookingDocument {
+   id                 String              @id @default(dbgenerated("gen_random_uuid()"))
+   bookingId          String
+   uploadedByUserId   String?
+   type               BookingDocumentType @default(OTHER)
+   originalFilename   String
+   mimeType           String
+   size               Int
+   storageKey         String              @unique
+   description        String?
+   createdAt          DateTime            @default(now())
+   booking            Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+   uploadedBy         User?               @relation(fields: [uploadedByUserId], references: [id])
+   bookingPassengerId String?
+   passenger          BookingPassenger?   @relation(fields: [bookingPassengerId], references: [id], onDelete: SetNull)
+
+   @@index([bookingId])
+   @@index([uploadedByUserId])
+   @@index([bookingPassengerId])
+}
+
+model Invoice {
+   id            String            @id @default(dbgenerated("gen_random_uuid()"))
+   bookingId     String
+   invoiceNumber String            @unique
+   issueDate     DateTime          @default(now())
+   dueDate       DateTime?
+   subtotal      Decimal           @db.Decimal(10, 2)
+   tax           Decimal           @db.Decimal(10, 2)
+   total         Decimal           @db.Decimal(10, 2)
+   currency      String            @default("USD")
+   status        InvoiceStatus     @default(ISSUED)
+   notes         String?
+   createdAt     DateTime          @default(now())
+   updatedAt     DateTime          @default(now()) @updatedAt
+   booking       Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+   lineItems     InvoiceLineItem[]
+
+   @@index([bookingId])
+}
+
+model InvoiceLineItem {
+   id          String   @id @default(dbgenerated("gen_random_uuid()"))
+   invoiceId   String
+   description String
+   quantity    Int      @default(1)
+   unitPrice   Decimal  @db.Decimal(10, 2)
+   total       Decimal  @db.Decimal(10, 2)
+   createdAt   DateTime @default(now())
+   invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+   @@index([invoiceId])
+}
+
+model Payment {
+   id                String          @id @default(dbgenerated("gen_random_uuid()"))
+   bookingId         String
+   provider          PaymentProvider
+   status            PaymentStatus   @default(INITIATED)
+   amount            Decimal         @db.Decimal(10, 2)
+   currency          String          @default("USD")
+   providerOrderId   String?
+   providerPaymentId String?
+   paymentKey        String?
+   redirectUrl       String?
+   rawResponse       Json?
+   createdAt         DateTime        @default(now())
+   updatedAt         DateTime        @default(now()) @updatedAt
+   booking           Booking         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+   @@index([bookingId])
+   @@index([providerOrderId])
+   @@index([providerPaymentId])
+   @@index([status, createdAt])
+}
+
+model BookingStatusHistory {
+   id             String               @id @default(dbgenerated("gen_random_uuid()"))
+   bookingId      String
+   previousStatus BookingStatus?
+   newStatus      BookingStatus
+   note           String?
+   trigger        BookingStatusTrigger
+   actorUserId    String?
+   createdAt      DateTime             @default(now())
+   actor          User?                @relation(fields: [actorUserId], references: [id])
+   booking        Booking              @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+   @@index([bookingId])
+   @@index([actorUserId])
+   @@index([bookingId, createdAt])
+}
+
+enum Role {
+   SUPERADMIN
+   USER
+   AGENCY
+}
+
+enum TripDirection {
+   OUTBOUND
+   RETURN
+}
+
+enum SeatClass {
+   ECONOMY
+   PREMIUM_ECONOMY
+   BUSINESS
+   FIRST
+}
+
+enum SeatPosition {
+   WINDOW
+   MIDDLE
+   AISLE
+}
+
+enum BookingDocumentType {
+   GOVERNMENT_ID
+   PASSPORT
+   VISA
+   OTHER
+}
+
+enum BookingStatus {
+   PENDING_PAYMENT
+   PAYMENT_SUBMITTED
+   ADMIN_REVIEW
+   CONFIRMED
+   REJECTED
+   CANCELLED
+}
+
+enum BookingStatusTrigger {
+   USER
+   ADMIN
+   SYSTEM
+}
+
+enum BookingChannel {
+   TRAVELER_PORTAL
+   AGENCY_PORTAL
+}
+
+enum PassengerType {
+   ADULT
+   CHILD
+   INFANT
+}
+
+enum InvoiceStatus {
+   DRAFT
+   ISSUED
+   PAID
+   VOID
+}
+
+enum PaymentProvider {
+   PAYMOB
+}
+
+enum PaymentStatus {
+   INITIATED
+   PENDING
+   SUCCESS
+   FAILED
+   CANCELLED
+}
